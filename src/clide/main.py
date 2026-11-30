@@ -14,7 +14,7 @@ def load_settings()->dict:
 def main()->None:
     settings = load_settings()
     provider = OpenAILLMProvider(
-        model = settings["model_name"],
+        model = settings["model"],
         api_key = settings["api_key"],
         url = settings["base_url"],
     )

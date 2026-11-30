@@ -30,6 +30,9 @@ class ReactLoop:
             if assistant_msg.content:
                 print(f"\n[Thought / Reply]\n{assistant_msg.content}")
             
+            if not assistant_msg.tool_calls:
+                return assistant_msg.content
+
             results:list[ToolResult]= []
             for tc in assistant_msg.tool_calls:
                 result = self.registry.execute(tc)
