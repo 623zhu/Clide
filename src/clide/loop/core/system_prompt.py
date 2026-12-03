@@ -27,7 +27,7 @@ def _get_git_info(cwd: str) -> str:
 def build_system_prompt(cwd: str | None = None) -> str:
     work_dir = os.path.abspath(cwd or os.getcwd())
     shell = os.environ.get("SHELL") or os.environ.get("COMSPEC") or "unknown"
-    return SYSTEM_PROMPT_TEMPLATE.format(
+    return SYSTEM_PROMPT.format(
         os_info=f"{platform.system()} {platform.release()} ({platform.machine()})",
         cwd=work_dir,
         shell=shell,

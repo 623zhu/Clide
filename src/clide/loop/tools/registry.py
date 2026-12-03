@@ -27,7 +27,7 @@ class ToolRegistry:
             return ToolResult(
                 tool_call_id=tc.id,
                 name=tc.name,
-                content=f"Tool {tc.name} returned invalid JSON",
+                content=f"Invalid JSON arguments for tool {tc.name}. Please fix the JSON format and retry.",
                 is_error=True,
             )
         try:
