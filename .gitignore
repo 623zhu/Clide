@@ -10,4 +10,4 @@ wheels/
 .venv
 
 # Clide settings
-src/clide/.clide/setting.json
+src/clide/.clide/settings.json
