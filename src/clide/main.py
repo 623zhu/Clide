@@ -1,7 +1,7 @@
 from clide.loop.providers.OpenAI_Provider import OpenAILLMProvider
 from clide.loop.tools.registry import ToolRegistry
 from clide.loop.core.react import ReactLoop
-from clide.loop.tools.file_ops import ReadFileTool, GrepSearchTool, EditFileTool
+from clide.loop.tools.file_ops import ReadFileTool, GrepSearchTool, EditFileTool, WriteFileTool
 import pathlib
 import json
 from pathlib import Path 
@@ -25,6 +25,7 @@ def main()->None:
     registry.register_tool(ReadFileTool(workspace))
     registry.register_tool(GrepSearchTool(workspace))
     registry.register_tool(EditFileTool(workspace))
+    registry.register_tool(WriteFileTool(workspace))
 
     agent = ReactLoop(provider,registry)
     print("终端编程智能体已启动（输入 exit 退出，输入 /clear 清空上下文）")

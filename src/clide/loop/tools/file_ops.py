@@ -17,6 +17,25 @@ def _resolve_path(workspace_root: Path, raw_path: str) -> Path:
     return resolved
 
 
+def _atomic_write(resolved_path: Path, content: str) -> None:
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".clide_tmp_",
+        suffix=".tmp",
+        dir=str(resolved_path.parent),
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(content)
+        if resolved_path.exists():
+            os.chmod(tmp_name, resolved_path.stat().st_mode)
+        os.replace(tmp_name, resolved_path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
 
 class ReadFileTool(BaseTool):
     name = "read_file"
@@ -289,28 +308,63 @@ class EditFileTool(BaseTool):
         if uses_crlf:
             updated = updated.replace("\n", "\r\n")
 
-        self._atomic_write(resolved_path, updated)
+        _atomic_write(resolved_path, updated)
 
         rel = resolved_path.resolve().relative_to(self.workspace_root.resolve()).as_posix()
         replaced = count if replace_all else 1
         return f"已修改 {rel}（共替换 {replaced} 处）"
 
-    def _atomic_write(self, resolved_path: Path, content: str):
-        fd, tmp_name = tempfile.mkstemp(
-            prefix=".clide_edit_",
-            suffix=".tmp",
-            dir=str(resolved_path.parent),
-        )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
-                f.write(content)
-            os.chmod(tmp_name, resolved_path.stat().st_mode)
-            os.replace(tmp_name, resolved_path)
-        except Exception:
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
-            raise
+
+class WriteFileTool(BaseTool):
+    name = "write_file"
+    description = (
+        "在工作区内创建 UTF-8 文本文件，或在 overwrite=true 时整文件覆盖已有文件。"
+        "修改已有文件请优先使用 edit_file，仅在新建文件或确需整文件重写时使用 write_file。"
+        "缺失的父目录会自动创建。"
+    )
+    parameters = {
+        "type": "object",
+        "properties": {
+            "path": {
+                "type": "string",
+                "description": "目标文件路径（相对于工作目录或绝对路径）",
+            },
+            "content": {
+                "type": "string",
+                "description": "要写入的完整 UTF-8 文本内容；允许为空字符串",
+            },
+            "overwrite": {
+                "type": "boolean",
+                "description": "目标文件已存在时是否允许覆盖，默认 false",
+            },
+        },
+        "required": ["path", "content"],
+    }
+
+    def __init__(self, workspace_root: Path):
+        self.workspace_root = workspace_root
+
+    def run(self, path: str, content: str, overwrite: bool = False):
+        resolved_path = _resolve_path(self.workspace_root, path)
+
+        existed = False
+        if resolved_path.exists():
+            if resolved_path.is_dir():
+                raise IsADirectoryError(f"路径 {path} 是目录，不能作为文件写入")
+            if not overwrite:
+                raise FileExistsError(
+                    f"文件 {path} 已存在：修改已有文件请优先使用 edit_file，"
+                    f"确需覆盖请传 overwrite=true"
+                )
+            existed = True
+
+        resolved_path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write(resolved_path, content)
+
+        rel = resolved_path.resolve().relative_to(self.workspace_root.resolve()).as_posix()
+        n_lines = len(content.splitlines())
+        n_bytes = len(content.encode("utf-8"))
+        action = "已覆盖" if existed else "已创建"
+        return f"{action} {rel}（共 {n_lines} 行，{n_bytes} 字节）"
 
         

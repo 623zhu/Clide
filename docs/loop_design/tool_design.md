@@ -2,7 +2,7 @@
 
 所有文件路径经 `_resolve_path` 解析，必须落在工作区内（等于根目录或其子孙），否则 `ValueError`。`run()` 参数名必须与 Schema 一致。
 
-当前工具：`read_file`、`grep_search`（只读），`edit_file`（改已有文件，不创建）。
+当前工具：`read_file`、`grep_search`（只读），`edit_file`（改已有文件），`write_file`（新建或显式整文件覆盖）。
 
 ---
 
@@ -12,7 +12,7 @@
 |---|---|
 | 工作区 | 启动时 `Path.cwd()`，不可逃出 |
 | 编码 | UTF-8。非 UTF-8：`read_file` / `edit_file` 报错，`grep_search` 跳过 |
-| 路径类型 | `read_file` / `edit_file` 只接受已存在的文件；目录 → `IsADirectoryError` |
+| 路径类型 | `read_file` / `edit_file` 只接受已存在的文件；`write_file` 目标不能是已存在的目录；目录 → `IsADirectoryError` |
 
 grep 遍历用 `os.walk` 剪枝，下列目录整棵子树不进入：
 
@@ -73,3 +73,21 @@ grep 遍历用 `os.walk` 剪枝，下列目录整棵子树不进入：
 - 匹配前把文件和入参的 `\r\n` 归一成 `\n`，写回时还原原文件换行符，避免 Windows 文件匹配失败或被改成 `\n`。
 - 先写同目录临时文件，再 `os.replace` 覆盖，避免写到一半损坏原文件。
 - 返回 `已修改 {相对 POSIX 路径}（共替换 N 处）`。
+
+---
+
+## `write_file`
+
+创建 UTF-8 文本文件，或在显式允许时整文件覆盖。修改已有文件请优先用 `edit_file`。不要回显 `content`。
+
+| 参数 | 作用 | 约束 |
+|---|---|---|
+| `path` | 要写的文件 | 必填，string。须在工作区内；不能是已存在的目录（含工作区根） |
+| `content` | 完整文件内容 | 必填，string。允许 `""`（如空 `__init__.py`） |
+| `overwrite` | 已存在时是否覆盖 | 可选，boolean，默认 `false`。默认禁止覆盖，防止误改已有代码 |
+
+- 路径校验必须在创建父目录之前；越出工作区 → `ValueError`，工作区外不得建目录或文件。
+- 文件已存在且 `overwrite=false` → `FileExistsError`，提示改用 `edit_file` 或传 `overwrite=true`。
+- 缺失的父目录会 `mkdir(parents=True)`。
+- 与 `edit_file` 共用 `_atomic_write`：先写同目录临时文件再 `os.replace`；仅当目标文件已存在时才复制原权限。
+- 返回 `已创建` 或 `已覆盖` + 相对 POSIX 路径 + 行数 + UTF-8 字节数。
