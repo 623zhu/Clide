@@ -1,8 +1,9 @@
 from clide.loop.tools.base import BaseTool
 from pathlib import Path
-import re
-import os
 import fnmatch
+import os
+import re
+import tempfile
 
 def _resolve_path(workspace_root: Path, raw_path: str) -> Path:
     target = Path(raw_path)
@@ -207,5 +208,109 @@ class GrepSearchTool(BaseTool):
                 if fnmatch.fnmatch(filename,pattern):
                     yield Path(dirpath)/filename
 
+
+class EditFileTool(BaseTool):
+    name = "edit_file"
+    description = (
+        "对工作区内已存在的 UTF-8 文本文件做精确 Search/Replace，不创建新文件。"
+        "old_string 必须与文件内容完全一致（含缩进与换行）。"
+        "默认要求 old_string 恰好出现 1 次；多处匹配时请扩大上下文或设 replace_all=true。"
+        "new_string 为空字符串表示删除 old_string。"
+    )
+    parameters = {
+        "type": "object",
+        "properties": {
+            "path": {
+                "type": "string",
+                "description": "目标文件路径（相对于工作目录或绝对路径）",
+            },
+            "old_string": {
+                "type": "string",
+                "description": "要被替换的原文本，必须与文件内容精确匹配（含缩进与空格），不能为空",
+            },
+            "new_string": {
+                "type": "string",
+                "description": "替换后的新文本；空字符串表示删除 old_string",
+            },
+            "replace_all": {
+                "type": "boolean",
+                "description": "是否替换所有匹配项。默认 false，此时 old_string 必须恰好出现 1 次",
+            },
+        },
+        "required": ["path", "old_string", "new_string"],
+    }
+
+    def __init__(self, workspace_root: Path):
+        self.workspace_root = workspace_root
+
+    def run(
+        self,
+        path: str,
+        old_string: str,
+        new_string: str,
+        replace_all: bool = False,
+    ):
+        resolved_path = _resolve_path(self.workspace_root, path)
+        if not resolved_path.exists():
+            raise FileNotFoundError(f"文件 {path} 不存在")
+        if not resolved_path.is_file():
+            raise IsADirectoryError(f"路径 {path} 不是文件")
+
+        if old_string == "":
+            raise ValueError("old_string 不能为空")
+
+        old = old_string.replace("\r\n", "\n")
+        new = new_string.replace("\r\n", "\n")
+        if old == new:
+            raise ValueError("new_string 与 old_string 相同，未作修改")
+
+        try:
+            with resolved_path.open(encoding="utf-8", newline="") as f:
+                original = f.read()
+        except UnicodeDecodeError:
+            raise ValueError(f"文件 {path} 不是 UTF-8 文本（可能是二进制文件）")
+
+        uses_crlf = "\r\n" in original
+        text = original.replace("\r\n", "\n")
+
+        count = text.count(old)
+        if count == 0:
+            preview = old_string if len(old_string) <= 100 else old_string[:100] + "..."
+            raise ValueError(
+                f"未找到匹配文本，请先调用 read_file 确认内容和缩进: {preview!r}"
+            )
+        if count > 1 and not replace_all:
+            raise ValueError(
+                f"共找到 {count} 处匹配，请提供更多上下文使 old_string 唯一，"
+                f"或设置 replace_all=true"
+            )
+
+        updated = text.replace(old, new) if replace_all else text.replace(old, new, 1)
+        if uses_crlf:
+            updated = updated.replace("\n", "\r\n")
+
+        self._atomic_write(resolved_path, updated)
+
+        rel = resolved_path.resolve().relative_to(self.workspace_root.resolve()).as_posix()
+        replaced = count if replace_all else 1
+        return f"已修改 {rel}（共替换 {replaced} 处）"
+
+    def _atomic_write(self, resolved_path: Path, content: str):
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=".clide_edit_",
+            suffix=".tmp",
+            dir=str(resolved_path.parent),
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+                f.write(content)
+            os.chmod(tmp_name, resolved_path.stat().st_mode)
+            os.replace(tmp_name, resolved_path)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
 
         

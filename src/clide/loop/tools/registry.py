@@ -23,6 +23,7 @@ class ToolRegistry:
                 content=f"Tool {tc.name} not found",
                 is_error=True,
             )
+
         if "__raw_invalid_json__" in tc.args:
             return ToolResult(
                 tool_call_id=tc.id,
@@ -30,6 +31,7 @@ class ToolRegistry:
                 content=f"Invalid JSON arguments for tool {tc.name}. Please fix the JSON format and retry.",
                 is_error=True,
             )
+            
         try:
             result = tool.run(**tc.args)
             return ToolResult(
