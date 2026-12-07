@@ -1,8 +1,10 @@
 from clide.loop.providers.OpenAI_Provider import OpenAILLMProvider
 from clide.loop.tools.registry import ToolRegistry
 from clide.loop.core.react import ReactLoop
+from clide.loop.tools.file_ops import ReadFileTool,GrepSearchTool
 import pathlib
 import json
+from pathlib import Path 
 
 def load_settings()->dict:
     path = pathlib.Path(__file__).parent /".clide"/ "settings.json"
@@ -18,8 +20,10 @@ def main()->None:
         api_key = settings["api_key"],
         url = settings["base_url"],
     )
-
+    workspace = Path.cwd()
     registry = ToolRegistry()
+    registry.register_tool(ReadFileTool(workspace))
+    registry.register_tool(GrepSearchTool(workspace))
 
     agent = ReactLoop(provider,registry)
     print("终端编程智能体已启动（输入 exit 退出，输入 /clear 清空上下文）")
