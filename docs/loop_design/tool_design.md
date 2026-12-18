@@ -2,7 +2,7 @@
 
 所有文件路径经 `_resolve_path` 解析，必须落在工作区内（等于根目录或其子孙），否则 `ValueError`。`run()` 参数名必须与 Schema 一致。
 
-当前工具：`read_file`、`grep_search`、`list_dir`、`web_search`（只读），`edit_file`（改已有文件），`write_file`（新建或显式整文件覆盖）。
+当前工具：`read_file`、`grep_search`、`list_dir`、`web_search`、`web_fetch`（只读），`edit_file`（改已有文件），`write_file`（新建或显式整文件覆盖）。
 
 ---
 
@@ -128,3 +128,21 @@
 - 认证 Key 优先读取 `settings.json` 中的 `tavily_api_key`，其次回退到环境变量 `TAVILY_API_KEY`；未配置时启动阶段不注册该工具。
 - 默认 `timeout=15s`，单条摘要默认截断到 500 字符，防止卡死或撑爆上下文。
 - 区分常见错误并给出可读提示：`401`（Key 无效/过期）、`429`（限流/免费额度耗尽）、网络异常、超时与非法 JSON。
+
+---
+
+## `web_fetch`
+
+通过 Tavily Extract API 提取指定网页的 Markdown 正文，与 `web_search` 配合使用，适合深入阅读文档或报错详情。
+
+| 参数 | 作用 | 约束 |
+|---|---|---|
+| `url` | 目标网页地址 | 必填，string。仅允许合法的 `http://` 或 `https://` URL |
+| `extract_depth` | 提取深度 | 可选，enum `basic` / `advanced`，默认 `basic` |
+| `offset` | 起始字符偏移量 | 可选，integer，默认 `0`，最小 `0`。超出正文总长度 → 报错 |
+| `max_chars` | 单次最多返回字符数 | 可选，integer，默认 `8000`，夹到 `[500, 20000]` |
+
+- 与 `web_search` 共用 `_tavily_post_json`（标准库 `urllib.request`）与同一个 `tavily_api_key`，调用 `POST https://api.tavily.com/extract`（`format="markdown"`），默认 `timeout=20s`。
+- 未配置 `tavily_api_key` 时启动阶段不注册；配置后与 `web_search` 一起自动注册。
+- 当接口返回的 `results` 为空时，优先透出 `failed_results[0].error` 原因并抛 `RuntimeError`。
+- 超长正文按 `offset` + `max_chars` 切片返回，截断时在头部提示下次继续读取所需的 `offset` 值。

@@ -8,7 +8,7 @@ from clide.loop.tools.file_ops import (
     WriteFileTool,
     ListDirTool,
 )
-from clide.loop.tools.web_ops import WebSearchTool
+from clide.loop.tools.web_ops import WebSearchTool, WebFetchTool
 import os
 import pathlib
 import json
@@ -39,6 +39,7 @@ def main()->None:
     tavily_api_key = settings.get("tavily_api_key") or os.getenv("TAVILY_API_KEY", "")
     if tavily_api_key:
         registry.register_tool(WebSearchTool(tavily_api_key))
+        registry.register_tool(WebFetchTool(tavily_api_key))
 
     agent = ReactLoop(provider,registry)
     print("终端编程智能体已启动（输入 exit 退出，输入 /clear 清空上下文）")
