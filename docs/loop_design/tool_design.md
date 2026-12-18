@@ -2,7 +2,7 @@
 
 所有文件路径经 `_resolve_path` 解析，必须落在工作区内（等于根目录或其子孙），否则 `ValueError`。`run()` 参数名必须与 Schema 一致。
 
-当前工具：`read_file`、`grep_search`（只读），`edit_file`（改已有文件），`write_file`（新建或显式整文件覆盖）。
+当前工具：`read_file`、`grep_search`、`list_dir`（只读），`edit_file`（改已有文件），`write_file`（新建或显式整文件覆盖）。
 
 ---
 
@@ -12,9 +12,9 @@
 |---|---|
 | 工作区 | 启动时 `Path.cwd()`，不可逃出 |
 | 编码 | UTF-8。非 UTF-8：`read_file` / `edit_file` 报错，`grep_search` 跳过 |
-| 路径类型 | `read_file` / `edit_file` 只接受已存在的文件；`write_file` 目标不能是已存在的目录；目录 → `IsADirectoryError` |
+| 路径类型 | `read_file` / `edit_file` 只接受已存在的文件（目录 → `IsADirectoryError`）；`list_dir` 只接受已存在的目录（文件 → `NotADirectoryError`）；`write_file` 目标不能是已存在的目录 |
 
-grep 遍历用 `os.walk` 剪枝，下列目录整棵子树不进入：
+`grep_search`（`os.walk`）与 `list_dir`（`os.scandir`）共用 `_SKIP_DIRS` 剪枝，下列目录整棵子树不进入：
 
 `.git` · `.pytest_cache` · `.mypy_cache` · `__pycache__` · `.venv` · `venv` · `node_modules` · `dist` · `build` · `.ruff_cache`
 
@@ -91,3 +91,22 @@ grep 遍历用 `os.walk` 剪枝，下列目录整棵子树不进入：
 - 缺失的父目录会 `mkdir(parents=True)`。
 - 与 `edit_file` 共用 `_atomic_write`：先写同目录临时文件再 `os.replace`；仅当目标文件已存在时才复制原权限。
 - 返回 `已创建` 或 `已覆盖` + 相对 POSIX 路径 + 行数 + UTF-8 字节数。
+
+---
+
+## `list_dir`
+
+以缩进目录树形式列出工作区内指定目录的文件和子目录，用来了解项目结构，再配合 `grep_search` 或 `read_file` 查看具体代码。
+
+| 参数 | 作用 | 约束 |
+|---|---|---|
+| `path` | 目标目录 | 可选，string，默认 `"."`（工作区根目录）。相对或绝对路径；必须存在且为目录（文件 → `NotADirectoryError`） |
+| `max_depth` | 最大递归深度 | 可选，integer，默认 `2`，夹到 `[1, 5]` |
+| `max_entries` | 最多返回的条目数 | 可选，integer，默认 `200`，夹到 `[1, 500]`。达到即截断并提示缩小深度或对子目录继续调用 |
+| `include_hidden` | 是否包含 `.` 开头的隐藏项 | 可选，boolean，默认 `false`。即使为 `true`，仍跳过 `_SKIP_DIRS` 中的高噪音目录 |
+
+- 使用 `os.scandir` 做 DFS 遍历，每层缩进 2 个空格；同级确定性排序：目录在前（末尾带 `/`），文件在后，均按名称忽略大小写升序。
+- 文件附带紧凑可读体积（`_format_size`，`B` / `KB` / `MB` / `GB`），便于模型预判大文件。
+- 所有判断均 `follow_symlinks=False`；软链接仅展示 `name -> target` 且不递归，避免软链接环死循环或跳出工作区。
+- 单个子目录无权限或读取失败时，仅在该位置输出 `[无权限访问]` / `[读取失败: ...]`，不中断整棵树的遍历。
+- 空目录（含仅含被忽略/隐藏项的目录）返回 `{相对 POSIX 路径}/（空目录）`；正常返回 `{相对 POSIX 路径}/（共 N 项）` + 目录树；截断时头部标明 `已截断` 与上限。

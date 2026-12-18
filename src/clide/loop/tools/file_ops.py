@@ -499,6 +499,7 @@ class ListDirTool(BaseTool):
 
         return header + "\n" + "\n".join(lines)
 
+    #字节数转换为 B、KB、MB、GB 等单位的字符串表示
     @staticmethod
     def _format_size(num_bytes: int) -> str:
         size = float(num_bytes)
