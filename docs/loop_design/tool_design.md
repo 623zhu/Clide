@@ -2,7 +2,7 @@
 
 所有文件路径经 `_resolve_path` 解析，必须落在工作区内（等于根目录或其子孙），否则 `ValueError`。`run()` 参数名必须与 Schema 一致。
 
-当前工具：`read_file`、`grep_search`、`list_dir`（只读），`edit_file`（改已有文件），`write_file`（新建或显式整文件覆盖）。
+当前工具：`read_file`、`grep_search`、`list_dir`、`web_search`（只读），`edit_file`（改已有文件），`write_file`（新建或显式整文件覆盖）。
 
 ---
 
@@ -110,3 +110,21 @@
 - 所有判断均 `follow_symlinks=False`；软链接仅展示 `name -> target` 且不递归，避免软链接环死循环或跳出工作区。
 - 单个子目录无权限或读取失败时，仅在该位置输出 `[无权限访问]` / `[读取失败: ...]`，不中断整棵树的遍历。
 - 空目录（含仅含被忽略/隐藏项的目录）返回 `{相对 POSIX 路径}/（空目录）`；正常返回 `{相对 POSIX 路径}/（共 N 项）` + 目录树；截断时头部标明 `已截断` 与上限。
+
+---
+
+## `web_search`
+
+通过 Tavily Search API 搜索互联网，返回标题、URL 和摘要。仅在本地代码库信息不足时使用。
+
+| 参数 | 作用 | 约束 |
+|---|---|---|
+| `query` | 搜索关键词 | 必填，string，去空白后不能为空 |
+| `max_results` | 最多返回条数 | 可选，integer，默认 `5`，夹到 `[1, 10]` |
+| `topic` | 搜索主题 | 可选，enum `general` / `news`，默认 `general` |
+| `include_domains` | 限定搜索域名 | 可选，string 数组（如 `["docs.python.org"]`），空项自动忽略 |
+
+- 零新增第三方依赖，使用标准库 `urllib.request` 调用 `POST https://api.tavily.com/search`（`Authorization: Bearer <tavily_api_key>`）。
+- 认证 Key 优先读取 `settings.json` 中的 `tavily_api_key`，其次回退到环境变量 `TAVILY_API_KEY`；未配置时启动阶段不注册该工具。
+- 默认 `timeout=15s`，单条摘要默认截断到 500 字符，防止卡死或撑爆上下文。
+- 区分常见错误并给出可读提示：`401`（Key 无效/过期）、`429`（限流/免费额度耗尽）、网络异常、超时与非法 JSON。
