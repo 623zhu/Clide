@@ -367,4 +367,143 @@ class WriteFileTool(BaseTool):
         action = "已覆盖" if existed else "已创建"
         return f"{action} {rel}（共 {n_lines} 行，{n_bytes} 字节）"
 
-        
+class ListDirTool(BaseTool):
+    name = "list_dir"
+    description = (
+        "以缩进目录树形式列出工作区内指定目录的文件和子目录，默认自动跳过 .git、node_modules 等无关目录。"
+        "适合先了解项目结构，再配合 grep_search 或 read_file 查看具体代码。"
+    )
+    parameters = {
+        "type": "object",
+        "properties": {
+            "path": {
+                "type": "string",
+                "description": "目标目录路径（相对于工作目录或绝对路径），默认当前工作区根目录",
+            },
+            "max_depth": {
+                "type": "integer",
+                "description": "最大递归深度，默认 2，最小 1，最大 5",
+                "minimum": 1,
+                "maximum": 5,
+            },
+            "max_entries": {
+                "type": "integer",
+                "description":  "最多返回的条目数，默认 200，上限 500",
+                "minimum": 1,
+                "maximum": 500,
+            },
+            "include_hidden": {
+                "type": "boolean",
+                "description": "是否包含隐藏文件和目录（以 . 开头），默认 false",
+            },
+        },
+            "required":[],
+     }
+    
+
+    def __init__(self, workspace_root: Path):
+        self.workspace_root = workspace_root
+
+    def run(self, 
+            path: str = ".", 
+            max_depth: int = 2, 
+            max_entries: int = 200, 
+            include_hidden: bool = False
+        ):
+        resolved_path = _resolve_path(self.workspace_root, path)
+
+        if not resolved_path.exists():
+            raise FileNotFoundError(f"路径 {path} 不存在")
+        if not resolved_path.is_dir():
+            raise NotADirectoryError(f"路径 {path} 不是目录")
+
+        max_depth = min(max(1, max_depth), 5)
+        max_entries = min(max(1, max_entries), 500)
+
+        root = self.workspace_root.resolve()
+        rel = "." if resolved_path == root else resolved_path.relative_to(root).as_posix()
+
+        lines: list[str] = []
+        count = 0
+        truncated = False
+
+        # DFS 遍历目录树
+        def _walk(current_dir: Path, depth: int) -> None:
+            nonlocal count, truncated
+            if depth > max_depth or truncated:
+                return
+
+            try:
+                with os.scandir(current_dir) as it:
+                    entries = list(it)
+            except PermissionError:
+                lines.append(f"{'  ' * depth}[无权限访问]")
+                return
+            except OSError as e:
+                lines.append(f"{'  ' * depth}[读取失败: {e}]")
+                return
+
+            filtered: list[os.DirEntry[str]] = []
+            for entry in entries:
+                name = entry.name
+                if name in _SKIP_DIRS:
+                    continue
+                if not include_hidden and name.startswith("."):
+                    continue
+                filtered.append(entry)
+
+            filtered.sort(
+                key=lambda e: (not e.is_dir(follow_symlinks=False), e.name.lower())
+            )
+
+            indent = "  " * depth
+            for entry in filtered:
+                if count >= max_entries:
+                    truncated = True
+                    return
+
+                count += 1
+                if entry.is_symlink():
+                    try:
+                        link_target = os.readlink(entry.path)
+                        lines.append(f"{indent}{entry.name} -> {link_target}")
+                    except OSError:
+                        lines.append(f"{indent}{entry.name} -> [无法解析软链接]")
+                    continue
+
+                if entry.is_dir(follow_symlinks=False):
+                    lines.append(f"{indent}{entry.name}/")
+                    if depth < max_depth:
+                        _walk(Path(entry.path), depth + 1)
+                else:
+                    try:
+                        size_str = self._format_size(
+                            entry.stat(follow_symlinks=False).st_size
+                        )
+                        lines.append(f"{indent}{entry.name} ({size_str})")
+                    except OSError:
+                        lines.append(f"{indent}{entry.name}")
+
+        _walk(resolved_path, depth=1)
+
+        if not lines:
+            return f"{rel}/（空目录）"
+
+        if truncated:
+            header = (
+                f"{rel}/（已展示 {count} 项，已截断，最多 {max_entries} 项；"
+                f"请缩小 max_depth 或对具体子目录调用 list_dir）"
+            )
+        else:
+            header = f"{rel}/（共 {count} 项）"
+
+        return header + "\n" + "\n".join(lines)
+
+    @staticmethod
+    def _format_size(num_bytes: int) -> str:
+        size = float(num_bytes)
+        for unit in ("B", "KB", "MB", "GB"):
+            if size < 1024 or unit == "GB":
+                return f"{int(size)}{unit}" if unit == "B" else f"{size:.1f}{unit}"
+            size /= 1024
+        return f"{size:.1f}GB"
